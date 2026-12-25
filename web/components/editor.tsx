@@ -29,6 +29,9 @@ export default function Editor({
   onCancel,
   onDirtyChange,
   bimQuantities,
+  taskPeople,
+  taskMemberships,
+  taskPeriods,
 }: {
   title: string;
   fields: Field[];
@@ -42,6 +45,9 @@ export default function Editor({
   onFieldChange?: (name: string, value: string) => Partial<Row> | void;
   onDirtyChange?: (dirty: boolean) => void;
   bimQuantities?: Record<number, number>;
+  taskPeople?: Row[];
+  taskMemberships?: Row[];
+  taskPeriods?: Row[];
 }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -69,6 +75,9 @@ export default function Editor({
   const [creating, setCreating] = useState("");
   const [error, setError] = useState("");
   const [values, setValues] = useState<Row>(() => ({ ...initial }));
+  const [participants, setParticipants] = useState<{ colaborador_id: number; funcao: string }[]>(() => initial._participantes || []);
+  const [peopleSearch, setPeopleSearch] = useState("");
+  const [personToAdd, setPersonToAdd] = useState("");
   function updateValue(name: string, value: string) {
     const derived = onFieldChange?.(name, value) || {};
     setValues((current) => ({ ...current, ...derived, [name]: value }));
@@ -136,6 +145,27 @@ export default function Editor({
             ? Number(v)
             : v;
     });
+    if (taskPeople) {
+      data._participantes = participants;
+      if (!data.equipe_id && participants.length === 0) return setError("Selecione uma equipe ou ao menos um participante.");
+      if (participants.some((person) => !["encarregado", "oficial", "ajudante"].includes(person.funcao)))
+        return setError("Defina a função de cada participante.");
+      const taskDate = String(data.data || "");
+      for (const person of participants) {
+        const worker = taskPeople.find((item) => Number(item.id) === person.colaborador_id);
+        if (!worker) return setError("Um participante não pertence a esta obra.");
+        const periods = (taskPeriods || []).filter((period) => Number(period.colaborador_id) === person.colaborador_id);
+        if (periods.length
+          ? !periods.some((period) => period.data_admissao <= taskDate && (!period.data_desligamento || period.data_desligamento >= taskDate))
+          : worker.data_admissao && worker.data_admissao > taskDate)
+          return setError(worker.nome + " não estava admitido na data da tarefa.");
+        if (data.equipe_id && !(taskMemberships || []).some((member) =>
+          Number(member.equipe_id) === Number(data.equipe_id) &&
+          Number(member.colaborador_id) === person.colaborador_id &&
+          member.data_inicio <= taskDate && (!member.data_fim || member.data_fim >= taskDate)))
+          return setError(worker.nome + " não integrava a equipe na data da tarefa. Ajuste a equipe ou remova a pessoa.");
+      }
+    }
     setBusy(true);
     setError("");
     try {
@@ -324,6 +354,45 @@ export default function Editor({
             );
           })}
         </div>
+        {taskPeople && <div className="form-field" style={{ marginTop: 16 }}>
+          <label htmlFor="task-people-search">Participantes da tarefa</label>
+          <input id="task-people-search" placeholder="Buscar pessoa" value={peopleSearch}
+            onChange={(event) => setPeopleSearch(event.target.value)} />
+          <div className="task-actions">
+            <select aria-label="Pessoa a adicionar" value={personToAdd}
+              onChange={(event) => setPersonToAdd(event.target.value)}>
+              <option value="">Selecione uma pessoa</option>
+              {taskPeople.filter((person) =>
+                !participants.some((selected) => selected.colaborador_id === Number(person.id)) &&
+                person.nome.toLocaleLowerCase("pt-BR").includes(peopleSearch.toLocaleLowerCase("pt-BR"))
+              ).map((person) => <option key={person.id} value={person.id}>{person.nome}</option>)}
+            </select>
+            <button type="button" className="secondary" onClick={() => {
+              if (!personToAdd) return;
+              const id = Number(personToAdd);
+              if (participants.some((person) => person.colaborador_id === id)) return setError("Esta pessoa já participa da tarefa.");
+              setParticipants((current) => [...current, { colaborador_id: id, funcao: "" }]);
+              setPersonToAdd(""); setPeopleSearch(""); setDirty(true); onDirtyChange?.(true);
+            }}>Adicionar</button>
+          </div>
+          {participants.map((person) => <div className="task-actions" key={person.colaborador_id}>
+            <span>{taskPeople.find((worker) => Number(worker.id) === person.colaborador_id)?.nome || "Pessoa indisponível"}</span>
+            <select aria-label={"Função de " + (taskPeople.find((worker) => Number(worker.id) === person.colaborador_id)?.nome || person.colaborador_id)}
+              value={person.funcao} onChange={(event) => {
+                setParticipants((current) => current.map((item) => item.colaborador_id === person.colaborador_id ? { ...item, funcao: event.target.value } : item));
+                setDirty(true); onDirtyChange?.(true);
+              }}>
+              <option value="">Defina a função</option>
+              <option value="encarregado">Encarregado</option>
+              <option value="oficial">Oficial</option>
+              <option value="ajudante">Ajudante</option>
+            </select>
+            <button type="button" className="secondary" onClick={() => {
+              setParticipants((current) => current.filter((item) => item.colaborador_id !== person.colaborador_id));
+              setDirty(true); onDirtyChange?.(true);
+            }}>Remover</button>
+          </div>)}
+        </div>}
         {error && (
           <p className="alert error" role="alert">
             {error}
