@@ -18,7 +18,7 @@ function whatsappPhone(value?: string | null) {
 
 function recipientsFor(data: Data, task: Row) {
   const ids = new Set<number>();
-  if (task.colaborador_id) ids.add(Number(task.colaborador_id));
+  (data.tarefa_participantes || []).filter((person) => person.tarefa_id === task.id && person.ativo).forEach((person) => ids.add(Number(person.colaborador_id)));
   if (task.equipe_id) {
     data.equipe_colaboradores
       .filter(
@@ -30,9 +30,14 @@ function recipientsFor(data: Data, task: Row) {
       )
       .forEach((membership) => ids.add(Number(membership.colaborador_id)));
   }
-  return data.colaboradores.filter(
-    (collaborator) => ids.has(Number(collaborator.id)) && collaborator.ativo !== false,
-  );
+  const phones = new Set<string>();
+  return data.colaboradores.filter((collaborator) => {
+    if (!ids.has(Number(collaborator.id)) || collaborator.ativo === false) return false;
+    const phone = whatsappPhone(collaborator.telefone_e164 || collaborator.telefone);
+    if (!phone || phones.has(phone)) return false;
+    phones.add(phone);
+    return true;
+  });
 }
 
 function messageTemplateFor(task: Row, data: Data, obraNome: string) {
