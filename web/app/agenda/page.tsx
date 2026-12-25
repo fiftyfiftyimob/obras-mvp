@@ -12,10 +12,10 @@ function shiftDay(day: string, days: number) {
   value.setDate(value.getDate() + days);
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 }
-type AgendaData = { obras: Row[]; tarefas: Row[]; frentes: Row[]; equipes: Row[]; servicos: Row[]; colaboradores: Row[] };
+type AgendaData = { obras: Row[]; tarefas: Row[]; frentes: Row[]; equipes: Row[]; servicos: Row[]; colaboradores: Row[]; tarefa_participantes: Row[] };
 function Agenda() {
   const [day, setDay] = useState(hoje);
-  const [data, setData] = useState<AgendaData>({ obras: [], tarefas: [], frentes: [], equipes: [], servicos: [], colaboradores: [] });
+  const [data, setData] = useState<AgendaData>({ obras: [], tarefas: [], frentes: [], equipes: [], servicos: [], colaboradores: [], tarefa_participantes: [] });
   const [workId, setWorkId] = useState("");
   const [frontId, setFrontId] = useState("");
   const [teamId, setTeamId] = useState("");
@@ -30,15 +30,16 @@ function Agenda() {
     setLoading(true);
     setError("");
     try {
-      const [obras, tarefas, frentes, equipes, servicos, colaboradores] = await Promise.all([
+      const [obras, tarefas, frentes, equipes, servicos, colaboradores, tarefa_participantes] = await Promise.all([
         allRows(() => supabase.from("obras").select("id,nome,ativo").order("id")),
-        allRows(() => supabase.from("tarefas").select("id,obra_id,data,turno,status,servico_id,frente_id,equipe_id,colaborador_id,compromisso_semanal_id,quantidade_meta,unidade,horas_previstas,observacao").eq("data", day).order("id")),
+        allRows(() => supabase.from("tarefas").select("id,obra_id,data,turno,status,servico_id,frente_id,equipe_id,compromisso_semanal_id,quantidade_meta,unidade,horas_previstas,observacao").eq("data", day).order("id")),
         allRows(() => supabase.from("frentes").select("id,obra_id,nome").order("id")),
         allRows(() => supabase.from("equipes").select("id,obra_id,nome").order("id")),
         allRows(() => supabase.from("servicos").select("id,nome").order("id")),
         allRows(() => supabase.from("colaboradores").select("id,obra_id,nome").order("id")),
+        allRows(() => supabase.from("tarefa_participantes").select("tarefa_id,colaborador_id,funcao,ativo").eq("ativo", true).order("tarefa_id")),
       ]);
-      setData({ obras, tarefas, frentes, equipes, servicos, colaboradores });
+      setData({ obras, tarefas, frentes, equipes, servicos, colaboradores, tarefa_participantes });
     } catch (cause) {
       setError(mensagemErro(cause));
     } finally {
@@ -69,31 +70,13 @@ function Agenda() {
     setSaving(true);
     setError("");
     try {
-      const existing = await allRows(() => supabase.from("tarefas")
-        .select("id,data,servico_id,frente_id,equipe_id,colaborador_id,turno")
-        .eq("obra_id", copyTask.obra_id).in("data", dates).order("id"));
-      const collision = existing.find((task) =>
-        dates.includes(task.data) &&
-        task.servico_id === copyTask.servico_id &&
-        task.frente_id === copyTask.frente_id &&
-        task.equipe_id === copyTask.equipe_id &&
-        task.colaborador_id === copyTask.colaborador_id &&
-        task.turno === copyTask.turno
-      );
-      if (collision) throw new Error(`Já existe uma tarefa igual em ${date(collision.data)}. Escolha outra data.`);
-      const rows = dates.map((target) => ({
-        obra_id: copyTask.obra_id, data: target, turno: copyTask.turno || null,
-        servico_id: copyTask.servico_id, frente_id: copyTask.frente_id,
-        equipe_id: copyTask.equipe_id || null, colaborador_id: copyTask.colaborador_id || null,
-        compromisso_semanal_id: null, quantidade_meta: copyTask.quantidade_meta,
-        unidade: copyTask.unidade, horas_previstas: copyTask.horas_previstas || null,
-        observacao: copyTask.observacao || null,
-      }));
-      const { error: saveError } = await supabase.from("tarefas").insert(rows);
+      const { data: copies, error: saveError } = await supabase.rpc("duplicar_tarefa_com_participantes", {
+        p_origem: Number(copyTask.id), p_datas: dates,
+      });
       if (saveError) throw saveError;
       setCopyTask(null);
       setDay(copyDate);
-      setNotice(`${rows.length} ${rows.length === 1 ? "tarefa criada" : "tarefas criadas"} como não iniciada${rows.length === 1 ? "" : "s"}. O vínculo com o planejamento semanal não foi copiado.`);
+      setNotice(`${copies} ${copies === 1 ? "tarefa criada" : "tarefas criadas"} como não iniciada${copies === 1 ? "" : "s"}. O vínculo com o planejamento semanal não foi copiado.`);
     } catch (cause) {
       setError(mensagemErro(cause));
     } finally {
@@ -165,10 +148,11 @@ function Agenda() {
               <div>
                 <small>{name("obras", task.obra_id)} · {task.turno || "Dia inteiro"}</small>
                 <h2>{name("servicos", task.servico_id)}</h2>
-                <p className="muted">{name("frentes", task.frente_id)} · {task.equipe_id ? name("equipes", task.equipe_id) : name("colaboradores", task.colaborador_id)}</p>
+                <p className="muted">{name("frentes", task.frente_id)} · {task.equipe_id ? name("equipes", task.equipe_id) : "Sem equipe"}</p>
               </div>
               <span className={`status ${task.status === "concluida" ? "green" : ""}`}>{labels[task.status] || task.status}</span>
             </div>
+            <p className="muted">Participantes: {data.tarefa_participantes.filter((person) => person.tarefa_id === task.id).map((person) => `${name("colaboradores", person.colaborador_id)} · ${person.funcao || "Função pendente"}`).join("; ") || "Nenhum"}</p>
             <p className="muted">Meta: {task.quantidade_meta} {task.unidade}{task.observacao ? ` · ${task.observacao}` : ""}</p>
             <div className="task-actions">
               <Link className="secondary" href={`/obras/${task.obra_id}?tarefa=${task.id}`}>Abrir tarefa</Link>
