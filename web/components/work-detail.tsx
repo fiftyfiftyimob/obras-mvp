@@ -94,6 +94,8 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [status, setStatus] = useState("");
+  const [taskPersonFilter, setTaskPersonFilter] = useState("");
+  const [presenceDate, setPresenceDate] = useState(hoje);
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [taskOrigin, setTaskOrigin] = useState<"todos" | "operacao" | "simulacao">("todos");
   const [rdoOrigin, setRdoOrigin] = useState<"todos" | "operacao" | "simulacao">("todos");
@@ -195,14 +197,17 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
       return;
     }
     if (t === "tarefas") {
-      if (!row.equipe_id && !row.colaborador_id)
-        throw new Error("Selecione uma equipe ou colaborador.");
+      const participants = (row._participantes || []) as { colaborador_id: number; funcao: string }[];
+      if (!row.equipe_id && !participants.length)
+        throw new Error("Selecione uma equipe ou ao menos um participante.");
+      if (new Set(participants.map((person) => Number(person.colaborador_id))).size !== participants.length)
+        throw new Error("Um colaborador não pode aparecer duas vezes na tarefa.");
 
       const taskDate = String(row.data || "");
       const serviceId = Number(row.servico_id);
       const frontId = Number(row.frente_id);
       const teamId = row.equipe_id ? Number(row.equipe_id) : null;
-      const collaboratorId = row.colaborador_id ? Number(row.colaborador_id) : null;
+
       const service = data.servicos?.find((item) => Number(item.id) === serviceId);
       const front = data.frentes?.find((item) => Number(item.id) === frontId);
       const team = teamId
@@ -233,7 +238,10 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
           throw new Error("A tarefa precisa usar o mesmo serviço, frente e equipe do compromisso semanal.");
       }
 
-      if (collaboratorId) {
+      for (const participant of participants) {
+        const collaboratorId = Number(participant.colaborador_id);
+        if (!["encarregado", "oficial", "ajudante"].includes(participant.funcao))
+          throw new Error("Defina a função de cada participante.");
         const collaborator = data.colaboradores?.find(
           (item) => Number(item.id) === collaboratorId,
         );
@@ -342,6 +350,18 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
         if (original.tarefa_id) row.tarefa_id = original.tarefa_id;
       }
     }
+    if (t === "tarefas") {
+      const participants = row._participantes;
+      delete row._participantes;
+      const result = await supabase.rpc("salvar_tarefa_com_participantes", {
+        p_obra_id: id, p_tarefa_id: original.id || null,
+        p_dados: row, p_participantes: participants,
+      });
+      if (result.error) throw result.error;
+      setNotice("Tarefa e participantes salvos.");
+      await load();
+      return;
+    }
     const result = original.id
       ? await supabase
           .from(t)
@@ -357,6 +377,16 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
     }
     setNotice("Registro salvo.");
     await load();
+  }
+  async function markPresence(tarefaId: number, colaboradorId: number, day: string, estado: string) {
+    setBusy(true); setError("");
+    try {
+      const query = estado
+        ? await supabase.from("tarefa_presencas").upsert({ tarefa_id: tarefaId, colaborador_id: colaboradorId, data: day, estado }, { onConflict: "tarefa_id,colaborador_id,data" })
+        : await supabase.from("tarefa_presencas").delete().eq("tarefa_id", tarefaId).eq("colaborador_id", colaboradorId).eq("data", day);
+      if (query.error) throw query.error;
+      await load();
+    } catch (cause) { setError(mensagemErro(cause)); } finally { setBusy(false); }
   }
   async function createOption(
     field: Field,
@@ -1638,6 +1668,13 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
               </select>
             </label>
             <label>
+              Participante
+              <select value={taskPersonFilter} onChange={(event) => { setFocusedTask(null); setTaskPersonFilter(event.target.value); }}>
+                <option value="">Todos</option>
+                {(data.colaboradores || []).map((person) => <option key={person.id} value={person.id}>{person.nome}</option>)}
+              </select>
+            </label>
+            <label>
               Status
               <select
                 value={status}
@@ -1676,6 +1713,7 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
                 setFrom("");
                 setTo("");
                 setStatus("");
+                setTaskPersonFilter("");
                 setTaskOrigin("todos");
                 setAttentionOnly(false);
               }}
@@ -1706,9 +1744,7 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
                     <h2>{lookup(data, "servicos", t.servico_id)}</h2>
                     <p className="muted">
                       {lookup(data, "frentes", t.frente_id)} ·{" "}
-                      {t.equipe_id
-                        ? lookup(data, "equipes", t.equipe_id)
-                        : lookup(data, "colaboradores", t.colaborador_id)}
+                      {t.equipe_id ? lookup(data, "equipes", t.equipe_id) : "Sem equipe"}
                     </p>
                   </div>
                   <span
@@ -1735,6 +1771,30 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
                   aria-label="Progresso da tarefa"
                 />
                 {t.observacao && <p className="muted">{t.observacao}</p>}
+                <div className="panel" style={{ padding: 12 }}>
+                  <strong>Participantes e presença</strong>
+                  <label style={{ display: "block", marginTop: 8 }}>Data da presença
+                    <input type="date" value={presenceDate} onChange={(event) => setPresenceDate(event.target.value)} />
+                  </label>
+                  {(() => {
+                    const people = (data.tarefa_participantes || []).filter((person) => person.tarefa_id === t.id && person.ativo);
+                    const present = people.filter((person) => (data.tarefa_presencas || []).some((mark) =>
+                      mark.tarefa_id === t.id && mark.colaborador_id === person.colaborador_id && mark.data === presenceDate && mark.estado === "presente")).length;
+                    return <><p className="muted">{present} presentes de {people.length} participantes</p>
+                      {people.map((person) => {
+                        const mark = (data.tarefa_presencas || []).find((entry) =>
+                          entry.tarefa_id === t.id && entry.colaborador_id === person.colaborador_id && entry.data === presenceDate);
+                        return <div className="task-actions" key={person.colaborador_id}>
+                          <span>{lookup(data, "colaboradores", person.colaborador_id)} · {person.funcao || "Função pendente"}</span>
+                          <select aria-label={"Presença de " + lookup(data, "colaboradores", person.colaborador_id)}
+                            value={mark?.estado || ""} disabled={!canEdit || busy}
+                            onChange={(event) => void markPresence(t.id, person.colaborador_id, presenceDate, event.target.value)}>
+                            <option value="">Não marcado</option><option value="presente">Presente</option><option value="ausente">Ausente</option>
+                          </select>
+                        </div>;
+                      })}</>;
+                  })()}
+                </div>
                 <div className="task-actions" style={{ marginTop: 20 }}>
                   {canEdit && t.status !== "concluida" && (
                     <button
@@ -1938,7 +1998,7 @@ export function WorkManagement({ id, accessRole = "administrador" }: { id: numbe
                       <small>
                         {lookup(data, "frentes", task.frente_id)} · {task.equipe_id
                           ? lookup(data, "equipes", task.equipe_id)
-                          : lookup(data, "colaboradores", task.colaborador_id)} ·{" "}
+                          : "Sem equipe"} ·{" "}
                         {displayQuantity(suggested)} {formatUnit(task.unidade)}
                       </small>
                     </span>
