@@ -19,7 +19,7 @@ do $ begin
 end $;
 
 create table public.tarefa_presencas (
-  tarefa_id integer not null,
+  tarefa_id integer not null references public.tarefas(id) on delete cascade,
   colaborador_id integer not null,
   data date not null,
   estado text not null check (estado in ('presente','ausente')),
