@@ -30,15 +30,17 @@ function Agenda() {
     setLoading(true);
     setError("");
     try {
-      const [obras, tarefas, frentes, equipes, servicos, colaboradores, tarefa_participantes] = await Promise.all([
+      const [obras, tarefas, frentes, equipes, servicos, colaboradores] = await Promise.all([
         allRows(() => supabase.from("obras").select("id,nome,ativo").order("id")),
         allRows(() => supabase.from("tarefas").select("id,obra_id,data,turno,status,servico_id,frente_id,equipe_id,compromisso_semanal_id,quantidade_meta,unidade,horas_previstas,observacao").eq("data", day).order("id")),
         allRows(() => supabase.from("frentes").select("id,obra_id,nome").order("id")),
         allRows(() => supabase.from("equipes").select("id,obra_id,nome").order("id")),
         allRows(() => supabase.from("servicos").select("id,nome").order("id")),
         allRows(() => supabase.from("colaboradores").select("id,obra_id,nome").order("id")),
-        allRows(() => supabase.from("tarefa_participantes").select("tarefa_id,colaborador_id,funcao,ativo").eq("ativo", true).order("tarefa_id")),
       ]);
+      const tarefa_participantes = tarefas.length
+        ? await allRows(() => supabase.from("tarefa_participantes").select("tarefa_id,colaborador_id,funcao,ativo").eq("ativo", true).in("tarefa_id", tarefas.map((task) => task.id)).order("tarefa_id"))
+        : [];
       setData({ obras, tarefas, frentes, equipes, servicos, colaboradores, tarefa_participantes });
     } catch (cause) {
       setError(mensagemErro(cause));
