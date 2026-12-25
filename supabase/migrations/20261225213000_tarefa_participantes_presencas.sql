@@ -154,8 +154,8 @@ begin
   if tg_op='INSERT' and j ? 'autor_id' and (j->>'autor_id')::uuid is distinct from auth.uid() then raise exception 'Autor inválido.'; end if;
   if j ? 'criado_por_id' and j->>'criado_por_id' is not null and auth.uid() is not null then raise exception 'Use a conta atual para registrar autoria.'; end if;
   if tg_op='UPDATE' and tg_table_name='tarefas' and antigo->>'status'<>'nao_iniciada'
-    and (j-array['status','atualizado_em']) is distinct from (antigo-array['status','atualizado_em'])
-    and not ((j-array['status','atualizado_em','unidade']) is not distinct from (antigo-array['status','atualizado_em','unidade'])
+    and (j - array['status','atualizado_em']) is distinct from (antigo - array['status','atualizado_em'])
+    and not ((j - array['status','atualizado_em','unidade']) is not distinct from (antigo - array['status','atualizado_em','unidade'])
       and antigo->>'unidade' is distinct from 'm²' and j->>'unidade'='m²'
       and private.unidade_canonica(antigo->>'unidade')='m²')
     then raise exception 'Uma tarefa iniciada só pode receber registros de execução.'; end if;
