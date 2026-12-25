@@ -33,8 +33,9 @@ create index tarefa_presencas_data_idx on public.tarefa_presencas(data);
 
 create or replace function private.pode_editar_tarefa(p_obra integer)
 returns boolean language sql stable security definer set search_path = ''
-as $$ select coalesce(private.papel_obra(p_obra) in
-  ('administrador','engenheiro','supervisor','estagiario'), false) $$;
+as $ select coalesce(private.papel_obra(p_obra) in
+  ('administrador','engenheiro','supervisor','estagiario'), false)
+  and exists(select 1 from public.obras where id=p_obra and ativo) $;
 
 create or replace function private.validar_participante()
 returns trigger language plpgsql set search_path = '' as $$
