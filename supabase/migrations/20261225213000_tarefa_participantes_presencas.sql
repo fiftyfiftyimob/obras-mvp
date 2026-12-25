@@ -100,8 +100,8 @@ begin
     raise exception 'O participante não integrava a equipe na data da tarefa.';
   end if;
 end $$;
-create trigger validar_participantes_apos_tarefa after update of data,equipe_id,obra_id on public.tarefas
-for each row execute function private.validar_participantes_apos_tarefa();
+create constraint trigger validar_participantes_apos_tarefa after update on public.tarefas
+deferrable initially deferred for each row execute function private.validar_participantes_apos_tarefa();
 
 create or replace function private.validar_presenca()
 returns trigger language plpgsql set search_path = '' as $$
