@@ -45,6 +45,9 @@ begin
   if v_tarefa.id is null or v_pessoa.id is null or v_pessoa.obra_id <> v_tarefa.obra_id then
     raise exception 'O participante precisa pertencer à obra da tarefa.';
   end if;
+  if v_tarefa.status <> 'nao_iniciada' then
+    raise exception 'Uma tarefa iniciada não pode ter sua escala alterada.';
+  end if;
   if (tg_op = 'INSERT' or new.ativo is distinct from old.ativo or
       new.colaborador_id is distinct from old.colaborador_id or
       new.funcao is distinct from old.funcao)
@@ -265,12 +268,12 @@ grant select,insert,update,delete on public.tarefa_participantes,public.tarefa_p
 create policy participantes_select on public.tarefa_participantes for select to authenticated using
   (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.possui_obra(t.obra_id)));
 create policy participantes_insert on public.tarefa_participantes for insert to authenticated with check
-  (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.pode_editar_tarefa(t.obra_id)));
+  (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.pode_editar_tarefa(t.obra_id) and t.status='nao_iniciada'));
 create policy participantes_update on public.tarefa_participantes for update to authenticated using
-  (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.pode_editar_tarefa(t.obra_id)))
-  with check (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.pode_editar_tarefa(t.obra_id)));
+  (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.pode_editar_tarefa(t.obra_id) and t.status='nao_iniciada'))
+  with check (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.pode_editar_tarefa(t.obra_id) and t.status='nao_iniciada'));
 create policy participantes_delete on public.tarefa_participantes for delete to authenticated using
-  (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.pode_editar_tarefa(t.obra_id)));
+  (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.pode_editar_tarefa(t.obra_id) and t.status='nao_iniciada'));
 create policy presencas_select on public.tarefa_presencas for select to authenticated using
   (exists(select 1 from public.tarefas t where t.id=tarefa_id and private.possui_obra(t.obra_id)));
 create policy presencas_insert on public.tarefa_presencas for insert to authenticated with check
