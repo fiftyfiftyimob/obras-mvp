@@ -313,7 +313,6 @@ export function fieldsFor(table: string, data: Data): Field[] {
         rel("servico_id", "Serviço", "servicos", true, true),
         rel("frente_id", "Frente", "frentes", true, true),
         rel("equipe_id", "Equipe", "equipes", false, true),
-        rel("colaborador_id", "Colaborador", "colaboradores"),
         qty,
         {
           name: "horas_previstas",
@@ -421,6 +420,12 @@ export async function loadData(obra: number): Promise<Data> {
         .order("id"),
     ),
     allRows(() =>
+      supabase.from("tarefa_participantes").select("*,tarefas!inner(obra_id)").eq("tarefas.obra_id", obra).order("tarefa_id").order("colaborador_id"),
+    ),
+    allRows(() =>
+      supabase.from("tarefa_presencas").select("*,tarefas!inner(obra_id)").eq("tarefas.obra_id", obra).order("data"),
+    ),
+    allRows(() =>
       supabase
         .from("evidencias_tarefa")
         .select("*,tarefas!inner(obra_id)")
@@ -435,6 +440,8 @@ export async function loadData(obra: number): Promise<Data> {
     "colaborador_periodos",
     "evolucoes_tarefa",
     "rdos_itens",
+    "tarefa_participantes",
+    "tarefa_presencas",
     "evidencias_tarefa",
   ].forEach((t, i) => (data[t] = extra[i]));
   data.evidencias_tarefa = await Promise.all(
