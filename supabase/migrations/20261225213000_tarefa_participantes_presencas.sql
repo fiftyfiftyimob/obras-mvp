@@ -40,7 +40,8 @@ begin
     raise exception 'O participante precisa pertencer à obra da tarefa.';
   end if;
   if (tg_op = 'INSERT' or new.ativo is distinct from old.ativo or
-      new.colaborador_id is distinct from old.colaborador_id)
+      new.colaborador_id is distinct from old.colaborador_id or
+      new.funcao is distinct from old.funcao)
       and new.ativo and new.funcao is null then
     raise exception 'Informe a função do participante.';
   end if;
@@ -332,6 +333,9 @@ declare v_tarefa public.tarefas; v_data date; v_id integer; v_total integer:=0; 
 begin
   select * into v_tarefa from public.tarefas where id=p_origem;
   if not found or not private.pode_editar_tarefa(v_tarefa.obra_id) then raise exception 'Tarefa indisponível.'; end if;
+  if exists(select 1 from public.tarefa_participantes where tarefa_id=p_origem and ativo and funcao is null) then
+    raise exception 'Defina a função dos participantes antes de duplicar.';
+  end if;
   if array_length(p_datas,1) is null or array_length(p_datas,1)>5
     or exists(select 1 from unnest(p_datas) d where d is null)
     or (select count(distinct d) from unnest(p_datas) d) <> array_length(p_datas,1) then
