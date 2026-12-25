@@ -263,7 +263,7 @@ export default function Editor({
                   name={f.name}
                   type={f.type || "text"}
                   required={f.required}
-                  {...(f.name === "quantidade_meta" && bimQuantities
+                  {...((f.name === "quantidade_meta" && bimQuantities) || (f.name === "data" && taskPeople)
                     ? { value: values[f.name] ?? "", onChange: (event: React.ChangeEvent<HTMLInputElement>) => updateValue(f.name, event.target.value) }
                     : { defaultValue: initial[f.name] ?? "" })}
                   min={f.min}
@@ -364,6 +364,7 @@ export default function Editor({
               <option value="">Selecione uma pessoa</option>
               {taskPeople.filter((person) =>
                 !participants.some((selected) => selected.colaborador_id === Number(person.id)) &&
+                (!values.equipe_id || (taskMemberships || []).some((membership) => Number(membership.equipe_id) === Number(values.equipe_id) && Number(membership.colaborador_id) === Number(person.id) && membership.data_inicio <= values.data && (!membership.data_fim || membership.data_fim >= values.data))) &&
                 person.nome.toLocaleLowerCase("pt-BR").includes(peopleSearch.toLocaleLowerCase("pt-BR"))
               ).map((person) => <option key={person.id} value={person.id}>{person.nome}</option>)}
             </select>
