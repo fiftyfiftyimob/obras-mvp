@@ -287,7 +287,7 @@ begin
   for v_p in select value from jsonb_array_elements(p_participantes) loop
     v_colaborador := (v_p->>'colaborador_id')::integer;
     v_funcao := v_p->>'funcao';
-    if v_colaborador is null or v_funcao not in ('encarregado','oficial','ajudante') then
+    if v_colaborador is null or v_funcao is null or v_funcao not in ('encarregado','oficial','ajudante') then
       raise exception 'Informe colaborador e função válidos.';
     end if;
     if v_colaborador = any(v_ids) then raise exception 'Colaborador duplicado na tarefa.'; end if;
