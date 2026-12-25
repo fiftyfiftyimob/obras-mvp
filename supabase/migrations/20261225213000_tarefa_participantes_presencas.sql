@@ -11,6 +11,12 @@ create table public.tarefa_participantes (
 create index tarefa_participantes_colaborador_idx on public.tarefa_participantes(colaborador_id);
 insert into public.tarefa_participantes(tarefa_id,colaborador_id,funcao)
 select id,colaborador_id,null from public.tarefas where colaborador_id is not null;
+do $ begin
+  if (select count(*) from public.tarefa_participantes) <>
+     (select count(*) from public.tarefas where colaborador_id is not null) then
+    raise exception 'Falha ao preservar atribuições antigas.';
+  end if;
+end $;
 
 create table public.tarefa_presencas (
   tarefa_id integer not null,
